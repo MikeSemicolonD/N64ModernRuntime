@@ -10,10 +10,13 @@
 #include <iostream>
 #include <optional>
 #include <mutex>
+#include <condition_variable>
 #include <array>
 #include <atomic>
 #include <cinttypes>
+#if __has_include(<cuchar>)
 #include <cuchar>
+#endif
 #include <charconv>
 
 #include "recomp.h"
@@ -475,6 +478,23 @@ extern "C" void do_break(uint32_t vram) {
 std::optional<std::u8string> current_game = std::nullopt;
 std::atomic<GameStatus> game_status = GameStatus::None;
 
+// std::atomic::wait/notify_all are unavailable in Xcode 13's libc++ (macOS 11), so on Apple the same wake-up goes through a mutex and condition variable.
+#if defined(__APPLE__)
+static std::mutex game_status_mutex;
+static std::condition_variable game_status_cv;
+static void game_status_notify_all() {
+    { std::lock_guard<std::mutex> lock(game_status_mutex); }
+    game_status_cv.notify_all();
+}
+static void game_status_wait(GameStatus old) {
+    std::unique_lock<std::mutex> lock(game_status_mutex);
+    game_status_cv.wait(lock, [old]() { return game_status.load() != old; });
+}
+#else
+static void game_status_notify_all() { game_status.notify_all(); }
+static void game_status_wait(GameStatus old) { game_status.wait(old); }
+#endif
+
 // osDestroyThread throws ultramodern::thread_terminated when a thread ends itself;
 // it must be swallowed so only that one thread unwinds. Catch it in the same frame
 // that invokes the recompiled function: under /O2 the throw did not reliably
@@ -689,7 +709,7 @@ void recomp::start_game(const std::u8string& game_id) {
     std::lock_guard<std::mutex> lock(current_game_mutex);
     current_game = game_id;
     game_status.store(GameStatus::Running);
-    game_status.notify_all();
+    game_status_notify_all();
 }
 
 bool ultramodern::is_game_started() {
@@ -703,7 +723,7 @@ void ultramodern::quit() {
     exited.store(true);
     GameStatus desired = GameStatus::None;
     game_status.compare_exchange_strong(desired, GameStatus::Quit);
-    game_status.notify_all();
+    game_status_notify_all();
     std::lock_guard<std::mutex> lock(current_game_mutex);
     current_game.reset();
 }
@@ -809,7 +829,7 @@ void recomp::mods::set_mod_index(const std::string &mod_game_id, const std::stri
 }
 
 bool wait_for_game_started(uint8_t* rdram, recomp_context* context) {
-    game_status.wait(GameStatus::None);
+    game_status_wait(GameStatus::None);
 
     switch (game_status.load()) {
         // TODO refactor this to allow a project to specify what entrypoint function to run for a give game.

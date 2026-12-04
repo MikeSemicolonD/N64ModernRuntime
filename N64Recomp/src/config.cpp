@@ -472,7 +472,7 @@ N64Recomp::Config::Config(const char* path) {
                 if (!file.has_value()) {
                     throw toml::parse_error("Invalid patch_files entry", el.source());
                 }
-                const toml::table file_data = toml::parse_file(concat_if_not_empty(basedir, file.value()).u8string());
+                const toml::table file_data = toml::parse_file(concat_if_not_empty(basedir, file.value()).string());
                 if (const toml::table* file_patches = file_data["patches"].as_table()) {
                     std::vector<N64Recomp::InstructionPatch> extra_insns = get_instruction_patches(file_patches);
                     instruction_patches.insert(instruction_patches.end(), extra_insns.begin(), extra_insns.end());
@@ -567,7 +567,7 @@ bool N64Recomp::Context::from_symbol_file(const std::filesystem::path& symbol_fi
     N64Recomp::Context ret{};
 
     try {
-        const toml::table config_data = toml::parse_file(symbol_file_path.u8string());
+        const toml::table config_data = toml::parse_file(symbol_file_path.string());
         const toml::node_view config_sections_value = config_data["section"];
 
         if (!config_sections_value.is_array()) {
@@ -748,7 +748,7 @@ bool N64Recomp::Context::import_reference_context(const N64Recomp::Context& refe
 // Reads a data symbol file and adds its contents into this context's reference data symbols.
 bool N64Recomp::Context::read_data_reference_syms(const std::filesystem::path& data_syms_file_path) {
     try {
-        const toml::table data_syms_file_data = toml::parse_file(data_syms_file_path.u8string());
+        const toml::table data_syms_file_data = toml::parse_file(data_syms_file_path.string());
         const toml::node_view data_sections_value = data_syms_file_data["section"];
 
         if (!data_sections_value.is_array()) {

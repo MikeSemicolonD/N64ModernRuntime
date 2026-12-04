@@ -706,7 +706,7 @@ bool read_config(const std::filesystem::path& config_path, RSPRecompilerConfig& 
     RSPRecompilerConfig ret{};
 
     try {
-        const toml::table config_data = toml::parse_file(config_path.u8string());
+        const toml::table config_data = toml::parse_file(config_path.string());
         std::filesystem::path basedir = std::filesystem::path{ config_path }.parent_path();
 
         std::optional<uint32_t> text_offset = config_data["text_offset"].value<uint32_t>();

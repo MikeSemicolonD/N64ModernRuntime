@@ -1,4 +1,5 @@
 #include <array>
+#include <charconv>
 #include <fstream>
 #include <filesystem>
 #include <iostream>
@@ -168,8 +169,8 @@ static bool validate_dependency_string(const std::string& val, size_t& name_leng
         name_length_temp = colon_pos;
         
         // Validate the dependency's id and version.
-        validated_name = N64Recomp::validate_mod_id(std::string_view{val.begin(), val.begin() + colon_pos});
-        validated_version = validate_version_string(std::string_view{val.begin() + colon_pos + 1, val.end()}, has_label);
+        validated_name = N64Recomp::validate_mod_id(std::string_view{val}.substr(0, colon_pos));
+        validated_version = validate_version_string(std::string_view{val}.substr(colon_pos + 1), has_label);
     }
 
     if (validated_name && validated_version) {

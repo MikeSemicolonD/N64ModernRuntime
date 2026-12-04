@@ -298,7 +298,7 @@ bool parse_v1(std::span<const char> data, const std::unordered_map<uint32_t, uin
             return false;
         }
 
-        std::string_view mod_id{ string_data + mod_id_start, string_data + mod_id_start + mod_id_size };
+        std::string_view mod_id{ string_data + mod_id_start, mod_id_size };
         mod_context.add_dependency(std::string{mod_id});
     }
 
@@ -326,7 +326,7 @@ bool parse_v1(std::span<const char> data, const std::unordered_map<uint32_t, uin
             return false;
         }
 
-        std::string_view import_name{ string_data + name_start, string_data + name_start + name_size };
+        std::string_view import_name{ string_data + name_start, name_size };
 
         mod_context.add_import_symbol(std::string{import_name}, dependency_index);
     }
@@ -349,7 +349,7 @@ bool parse_v1(std::span<const char> data, const std::unordered_map<uint32_t, uin
             return false;
         }
 
-        std::string_view dependency_event_name{ string_data + name_start, string_data + name_start + name_size };
+        std::string_view dependency_event_name{ string_data + name_start, name_size };
 
         size_t dummy_dependency_event_index;
         mod_context.add_dependency_event(std::string{dependency_event_name}, dependency_index, dummy_dependency_event_index);
@@ -394,7 +394,7 @@ bool parse_v1(std::span<const char> data, const std::unordered_map<uint32_t, uin
             return false;
         }
 
-        std::string_view export_name_view{ string_data + name_start, string_data + name_start + name_size };
+        std::string_view export_name_view{ string_data + name_start, name_size };
         std::string export_name{export_name_view};
 
         if (!mod_context.functions[func_index].name.empty()) {
@@ -456,7 +456,7 @@ bool parse_v1(std::span<const char> data, const std::unordered_map<uint32_t, uin
             return false;
         }
 
-        std::string_view import_name{ string_data + name_start, string_data + name_start + name_size };
+        std::string_view import_name{ string_data + name_start, name_size };
 
         mod_context.add_event_symbol(std::string{import_name});
     }
