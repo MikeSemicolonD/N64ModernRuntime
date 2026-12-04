@@ -194,6 +194,10 @@ void protect(void* target_func, uint64_t old_flags) {
 #  include <unistd.h>
 #  include <dlfcn.h>
 #  include <sys/mman.h>
+#  if defined(__APPLE__)
+#    include <mach/mach.h>
+#    include <mach/mach_vm.h>
+#  endif
 
 class recomp::mods::DynamicLibrary {
 public:
@@ -278,6 +282,12 @@ void unprotect(void* target_func, uint64_t* old_flags) {
     int result = mprotect((void*)page_start, length, PROT_READ | PROT_WRITE | PROT_EXEC);
     if (result != 0) {
         result = mprotect((void*)page_start, length, PROT_READ | PROT_WRITE);
+    }
+#elif defined(__APPLE__)
+    int result = mprotect((void*)page_start, length, PROT_READ | PROT_WRITE);
+    if (result != 0) {
+        // A signed arm64 executable's __TEXT has max protection r-x, so mprotect fails there; VM_PROT_COPY maps a private writable copy over the pages.
+        result = (mach_vm_protect(mach_task_self(), page_start, length, FALSE, VM_PROT_READ | VM_PROT_WRITE | VM_PROT_COPY) == KERN_SUCCESS) ? 0 : -1;
     }
 #else
     int result = mprotect((void*)page_start, length, PROT_READ | PROT_WRITE);
