@@ -128,6 +128,7 @@ namespace N64Recomp {
         void emit_syscall(uint32_t instr_vram) const final;
         void emit_do_break(uint32_t instr_vram) const final;
         void emit_pause_self() const final;
+        void emit_link_address(int reg, uint32_t address) const final;
         void emit_trigger_event(uint32_t event_index) const final;
         void emit_comment(const std::string& comment) const final;
         void emit_native_hook(const NativeHook& hook) const final;

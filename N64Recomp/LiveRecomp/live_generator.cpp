@@ -2551,6 +2551,18 @@ void N64Recomp::LiveGenerator::emit_do_break(uint32_t instr_vram) const {
     sljit_emit_icall(compiler, SLJIT_CALL, SLJIT_ARGS1V(32), SLJIT_IMM, sljit_sw(inputs.do_break));
 }
 
+void N64Recomp::LiveGenerator::emit_link_address(int reg, uint32_t address) const {
+    const sljit_sw value = (sljit_sw)(int32_t)address;
+
+    if constexpr (gpr_pairs) {
+        sljit_emit_op1(compiler, SLJIT_MOV32, SLJIT_R0, 0, SLJIT_IMM, value);
+        store_s32_pair(compiler, to_pair(Operand::Rt, SLJIT_MEM1(Registers::ctx), get_gpr_context_offset(reg)), SLJIT_R0);
+    }
+    else {
+        sljit_emit_op1(compiler, SLJIT_MOV, SLJIT_MEM1(Registers::ctx), get_gpr_context_offset(reg), SLJIT_IMM, value);
+    }
+}
+
 void N64Recomp::LiveGenerator::emit_pause_self() const {
     // Load rdram into R0.
     emit_rdram_arg(compiler, SLJIT_R0);

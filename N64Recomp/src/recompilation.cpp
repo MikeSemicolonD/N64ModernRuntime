@@ -482,6 +482,10 @@ bool process_instruction(GeneratorType& generator, const N64Recomp::Context& con
         break;
     // Branches
     case InstrId::cpu_jal:
+        // $ra holds the hardware return address, so a callee's saved $ra on the stack matches the N64 (RetroAchievements sets read it).
+        print_indent();
+        generator.emit_link_address(31, instr_vram + 8);
+
         if (!print_func_call_by_address(instr.getBranchVramGeneric())) {
             return false;
         }
@@ -493,6 +497,12 @@ bool process_instruction(GeneratorType& generator, const N64Recomp::Context& con
             return false;
         }
         needs_link_branch = true;
+
+        if (rs != 31) {
+            print_indent();
+            generator.emit_link_address(31, instr_vram + 8);
+        }
+
         print_func_call_by_register(rs);
         break;
     case InstrId::cpu_j:
