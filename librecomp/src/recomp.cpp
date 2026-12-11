@@ -28,6 +28,9 @@
 #include "librecomp/addresses.hpp"
 #include "librecomp/mods.hpp"
 #include "librecomp/fault_guard.hpp"
+// rabbitizer defines CONST and UNUSED again (windows.h and ultra64.h have them).
+#undef CONST
+#undef UNUSED
 #include "recompiler/live_recompiler.h"
 
 #ifdef _WIN32

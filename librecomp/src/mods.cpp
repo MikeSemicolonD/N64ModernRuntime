@@ -12,10 +12,17 @@
 #include "librecomp/patcher.hpp"
 #include "librecomp/static_native_libs.hpp"
 #include "recompiler/context.h"
+// rabbitizer defines CONST and UNUSED again (windows.h and ultra64.h have them).
+#undef CONST
+#undef UNUSED
 #include "recompiler/live_recompiler.h"
 
 // A regen-list entry that only forces a function to be regenerated (for a mod instruction patch), with no hook slot.
 static constexpr size_t no_hook_slot = static_cast<size_t>(-1);
+
+// An unmet dependency's shim packs the import index over the mod index, each half the pointer width (16 bits on 32-bit hosts).
+static constexpr unsigned kShimHalfBits = sizeof(uintptr_t) * 4;
+static constexpr uintptr_t kShimHalfMask = (uintptr_t(1) << kShimHalfBits) - 1;
 
 // Mod instruction patches by (section rom << 32 | function vram), with the original word each replaces, for patching another mod's replacement of the function.
 struct ModInsnPatch { uint32_t vram; uint32_t value; uint32_t expect; };
@@ -2826,7 +2833,7 @@ recomp::mods::CodeModLoadError recomp::mods::ModContext::resolve_code_dependenci
             else {
                 auto find_optional_it = mod.manifest.dependencies_by_id.find(dependency_id);
                 if (find_optional_it != mod.manifest.dependencies_by_id.end()) {
-                    uintptr_t shim_argument = ((import_index & 0xFFFFFFFFu) << 32) | (mod_index & 0xFFFFFFFFu);
+                    uintptr_t shim_argument = (uintptr_t(import_index) << kShimHalfBits) | (uintptr_t(mod_index) & kShimHalfMask);
                     func_handle = shim_functions.emplace_back(std::make_unique<N64Recomp::ShimFunction>(unmet_dependency_handler, shim_argument)).get()->get_func();
                     did_find_func = true;
                 }
@@ -2994,8 +3001,8 @@ void recomp::mods::ModContext::unload_mods() {
 }
 
 void recomp::mods::unmet_dependency_handler(uint8_t* rdram, recomp_context* ctx, uintptr_t arg) {
-    size_t caller_mod_index = (arg >>  0) & uint64_t(0xFFFFFFFF);
-    size_t import_index =     (arg >> 32) & uint64_t(0xFFFFFFFF);
+    size_t caller_mod_index = arg & kShimHalfMask;
+    size_t import_index = arg >> kShimHalfBits;
 
     std::string mod_name = recomp::mods::get_mod_display_name(caller_mod_index);
     std::pair<std::string, std::string> import_info = recomp::mods::get_mod_import_info(caller_mod_index, import_index);

@@ -21,8 +21,9 @@
 #include "ultramodern/rsp.hpp"
 #include "ultramodern/threads.hpp"
 
-// Runtime definitions a game may replace with its own. ld64 has no --allow-multiple-definition, so they are weak there.
-#if defined(__APPLE__)
+// Runtime definitions a game may replace with its own. ld64 has no --allow-multiple-definition, so they are weak there, and on Windows
+// under clang-cl so a game's override links without a duplicate-symbol warning.
+#if defined(__APPLE__) || (defined(_WIN32) && defined(__clang__))
 #define ULTRAMODERN_OVERRIDABLE __attribute__((weak))
 #else
 #define ULTRAMODERN_OVERRIDABLE

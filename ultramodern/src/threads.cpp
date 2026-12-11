@@ -213,7 +213,7 @@ static bool context_magic_ok_seh(UltraThreadContext* ctx) {
     // SEH may not catch faults from non-canonical pointers (e.g. 0xFFFFFFFFFFFFFFFF
     // is in the kernel-space high half and can bypass user-mode SEH). Reject
     // obvious junk values up-front.
-    uintptr_t u = (uintptr_t)ctx;
+    uint64_t u = (uintptr_t)ctx;
     if (u < 0x10000ULL || u >= 0x800000000000ULL) {
         return false;
     }
@@ -451,6 +451,12 @@ extern "C" void osStopThread(RDRAM_ARG PTR(OSThread) t_) {
     }
 }
 
+// A thread that destroys itself ends by throwing thread_terminated, which its thread entry catches. The throw sits in a C++ function, as
+// clang-cl treats an extern "C" function as non-throwing.
+[[noreturn]] static void end_current_thread() {
+    throw ultramodern::thread_terminated{};
+}
+
 extern "C" void osDestroyThread(RDRAM_ARG PTR(OSThread) t_) {
     if (t_ == NULLPTR) {
         t_ = thread_self;
@@ -458,7 +464,7 @@ extern "C" void osDestroyThread(RDRAM_ARG PTR(OSThread) t_) {
     OSThread* t = TO_PTR(OSThread, t_);
     // Check if the thread is destroying itself (arg is null or thread_self)
     if (t_ == thread_self) {
-        throw ultramodern::thread_terminated{};
+        end_current_thread();
     }
     // Otherwise if the thread isn't stopped, remove it from its currrent queue., 
     if (t->state != OSThreadState::STOPPED) {
