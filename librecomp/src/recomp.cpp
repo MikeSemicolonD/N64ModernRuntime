@@ -853,9 +853,44 @@ bool wait_for_game_started(uint8_t* rdram, recomp_context* context) {
                 uint32_t mod_ram_used = 0;
                 if (!game_entry.mod_game_id.empty()) {
                     std::vector<recomp::mods::ModLoadErrorDetails> mod_load_errors;
-                    {
-                        std::lock_guard lock { mod_context_mutex };
-                        mod_load_errors = mod_context->load_mods(game_entry, rdram, recomp::mod_rdram_start, mod_ram_used);
+                    std::vector<recomp::mods::ModLoadErrorDetails> disabled_errors;
+
+                    // A mod that fails to load is turned off and saved that way, so one bad mod never locks the player out of the game.
+                    while (true) {
+                        {
+                            std::lock_guard lock { mod_context_mutex };
+                            mod_load_errors = mod_context->load_mods(game_entry, rdram, recomp::mod_rdram_start, mod_ram_used);
+                        }
+
+                        bool disabled_any = false;
+
+                        for (const auto& cur_error : mod_load_errors) {
+                            if (recomp::mods::is_mod_enabled(cur_error.mod_id)) {
+                                recomp::mods::enable_mod(cur_error.mod_id, false);
+                                disabled_errors.push_back(cur_error);
+                                disabled_any = true;
+                            }
+                        }
+
+                        if (mod_load_errors.empty() || !disabled_any) {
+                            break;
+                        }
+                    }
+
+                    if (mod_load_errors.empty() && !disabled_errors.empty()) {
+                        std::ostringstream mod_error_stream;
+                        mod_error_stream << "Error loading mods:\n\n";
+                        for (const auto& cur_error : disabled_errors) {
+                            auto mod_details = recomp::mods::get_details_for_mod(cur_error.mod_id);
+                            mod_error_stream << (mod_details ? mod_details->display_name : cur_error.mod_id);
+                            mod_error_stream << ": " << recomp::mods::error_to_string(cur_error.error);
+                            if (!cur_error.error_param.empty()) {
+                                mod_error_stream << " (" << cur_error.error_param << ")";
+                            }
+                            mod_error_stream << "\n";
+                        }
+                        mod_error_stream << "\nThese mods were turned off.";
+                        ultramodern::error_handling::message_box(mod_error_stream.str().c_str());
                     }
 
                     if (!mod_load_errors.empty()) {
