@@ -627,6 +627,9 @@ namespace recomp {
         CodeModLoadError validate_api_version(uint32_t api_version, std::string& error_param);
 
         void initialize_mods();
+        // For this run only: no mod is enabled at the scan and mods.json is never written, so the saved mod list is back next launch. Set before scan_mods.
+        void set_mods_off_for_run(bool off);
+        bool mods_off_for_run();
         void register_embedded_mod(const std::string &mod_id, std::span<const uint8_t> mod_bytes);
         void scan_mods();
         // The mods the last scan could not open (each also printed then), for a game's own mod list.

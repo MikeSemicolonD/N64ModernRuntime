@@ -1,3 +1,4 @@
+#include <atomic>
 #include <cstdlib>
 #include <span>
 #include <fstream>
@@ -19,6 +20,9 @@
 
 // A regen-list entry that only forces a function to be regenerated (for a mod instruction patch), with no hook slot.
 static constexpr size_t no_hook_slot = static_cast<size_t>(-1);
+
+// set_mods_off_for_run: this run enables no mod at the scan and never writes mods.json.
+static std::atomic<bool> s_mods_off_for_run{ false };
 
 // An unmet dependency's shim packs the import index over the mod index, each half the pointer width (16 bits on 32-bit hosts).
 static constexpr unsigned kShimHalfBits = sizeof(uintptr_t) * 4;
@@ -964,7 +968,10 @@ void recomp::mods::ModContext::dirty_mod_configuration_thread_process() {
                 }
             }
 
-            save_mods_config(mods_config_path, config_enabled_mods, config_mod_order);
+            if (!s_mods_off_for_run) {
+                save_mods_config(mods_config_path, config_enabled_mods, config_mod_order);
+            }
+
             pending_config_save = false;
         }
     }
@@ -1020,6 +1027,14 @@ std::vector<recomp::mods::ModOpenErrorDetails> recomp::mods::ModContext::scan_mo
     return ret;
 }
 
+void recomp::mods::set_mods_off_for_run(bool off) {
+    s_mods_off_for_run = off;
+}
+
+bool recomp::mods::mods_off_for_run() {
+    return s_mods_off_for_run;
+}
+
 void recomp::mods::ModContext::load_mods_config() {
     std::unordered_set<std::string> config_enabled_mods;
     std::vector<std::string> config_mod_order;
@@ -1047,8 +1062,8 @@ void recomp::mods::ModContext::load_mods_config() {
 
     rebuild_mod_order_lookup();
 
-    // Enable mods that are specified in the configuration or mods that are considered new.
-    for (size_t i = 0; i < opened_mods.size(); i++) {
+    // Enable mods that are specified in the configuration or mods that are considered new, unless this run has them all off.
+    for (size_t i = 0; i < opened_mods.size() && !s_mods_off_for_run; i++) {
         const ModHandle& mod = opened_mods[i];
         const std::string &mod_id = mod.manifest.mod_id;
         bool is_default_enabled = !opened_mod_is_known[i] && mod.manifest.enabled_by_default;
