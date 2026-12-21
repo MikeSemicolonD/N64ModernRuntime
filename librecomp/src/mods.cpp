@@ -24,6 +24,27 @@ static constexpr size_t no_hook_slot = static_cast<size_t>(-1);
 // set_mods_off_for_run: this run enables no mod at the scan and never writes mods.json.
 static std::atomic<bool> s_mods_off_for_run{ false };
 
+// set_mods_skipped_for_run: these mod ids stay off this run, which never writes mods.json either.
+static std::unordered_set<std::string> s_mods_skipped_for_run;
+
+// ROGUESQ_LOG_MOD_CODE=1: where each function the live recompiler made sits in memory, to name an address in a crash log.
+static bool log_mod_code() {
+    static const bool on = [] {
+        const char* e = std::getenv("ROGUESQ_LOG_MOD_CODE");
+        return e && e[0] && e[0] != '0';
+    }();
+
+    return on;
+}
+
+static void log_mod_function(const char* owner, uint32_t vram, const recomp::mods::GenericFunction& func) {
+    if (!log_mod_code()) {
+        return;
+    }
+
+    fprintf(stderr, "[mod-code] %p %s 0x%08X\n", reinterpret_cast<void*>(std::get<recomp_func_t*>(func)), owner, vram);
+}
+
 // An unmet dependency's shim packs the import index over the mod index, each half the pointer width (16 bits on 32-bit hosts).
 static constexpr unsigned kShimHalfBits = sizeof(uintptr_t) * 4;
 static constexpr uintptr_t kShimHalfMask = (uintptr_t(1) << kShimHalfBits) - 1;
@@ -968,7 +989,7 @@ void recomp::mods::ModContext::dirty_mod_configuration_thread_process() {
                 }
             }
 
-            if (!s_mods_off_for_run) {
+            if (!s_mods_off_for_run && s_mods_skipped_for_run.empty()) {
                 save_mods_config(mods_config_path, config_enabled_mods, config_mod_order);
             }
 
@@ -1035,6 +1056,10 @@ bool recomp::mods::mods_off_for_run() {
     return s_mods_off_for_run;
 }
 
+void recomp::mods::set_mods_skipped_for_run(std::unordered_set<std::string> mod_ids) {
+    s_mods_skipped_for_run = std::move(mod_ids);
+}
+
 void recomp::mods::ModContext::load_mods_config() {
     std::unordered_set<std::string> config_enabled_mods;
     std::vector<std::string> config_mod_order;
@@ -1068,7 +1093,7 @@ void recomp::mods::ModContext::load_mods_config() {
         const std::string &mod_id = mod.manifest.mod_id;
         bool is_default_enabled = !opened_mod_is_known[i] && mod.manifest.enabled_by_default;
         bool is_manually_enabled = config_enabled_mods.contains(mod_id);
-        if (is_default_enabled || is_manually_enabled) {
+        if ((is_default_enabled || is_manually_enabled) && !s_mods_skipped_for_run.contains(mod_id)) {
             enable_mod(mod_id, true, false);
         }
     }
@@ -2390,6 +2415,14 @@ std::unique_ptr<recomp::mods::LiveRecompilerCodeHandle> apply_regenlist(Regenera
         patch_func(regenlist.func_ptrs[patched_func_index], regenerated_code_handle->get_function_handle(patched_func_index));
     }
 
+    for (const RegeneratedSection& section : regenlist.sections) {
+        const size_t next = (&section == &regenlist.sections.back()) ? regenlist.functions.size() : (&section + 1)->first_func_index;
+
+        for (size_t i = section.first_func_index; i < next; i++) {
+            log_mod_function("game", section.ram_addr + regenlist.functions[i].section_offset, regenerated_code_handle->get_function_handle(i));
+        }
+    }
+
     return regenerated_code_handle;
 }
 
@@ -2788,6 +2821,7 @@ recomp::mods::CodeModLoadError recomp::mods::ModContext::load_mod_code(uint8_t* 
 
         // Get the handle to the function and add it to the lookup table based on its type.
         recomp::mods::GenericFunction func_handle = mod.code_handle->get_function_handle(func_index);
+        log_mod_function(mod.manifest.mod_id.c_str(), static_cast<uint32_t>(func_address), func_handle);
         std::visit(overloaded{
             [func_address](recomp_func_t* native_func) {
                 recomp::overlays::add_loaded_function(func_address, native_func);

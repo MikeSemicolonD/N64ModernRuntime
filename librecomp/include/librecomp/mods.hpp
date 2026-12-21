@@ -630,6 +630,8 @@ namespace recomp {
         // For this run only: no mod is enabled at the scan and mods.json is never written, so the saved mod list is back next launch. Set before scan_mods.
         void set_mods_off_for_run(bool off);
         bool mods_off_for_run();
+        // The same for these mod ids only; the rest load as saved. Set before scan_mods.
+        void set_mods_skipped_for_run(std::unordered_set<std::string> mod_ids);
         void register_embedded_mod(const std::string &mod_id, std::span<const uint8_t> mod_bytes);
         void scan_mods();
         // The mods the last scan could not open (each also printed then), for a game's own mod list.
