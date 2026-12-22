@@ -2396,8 +2396,9 @@ void N64Recomp::LiveGenerator::emit_muldiv(InstrId instr_id, int reg1, int reg2)
             sljit_emit_op1(compiler, SLJIT_MOV_U32, SLJIT_R1, 0, src2, src2w);
         }
 
-        // Perform the multiplication.
-        sljit_emit_op0(compiler, is_signed ? SLJIT_LMUL_SW : SLJIT_LMUL_UW);
+        // Only the low 64 bits are kept, so a plain multiply does. SLJIT_LMUL's aarch64 SMULH/UMULH in this sljit has Ra = 01111 where ARM requires 11111,
+        // which some cores (HiSilicon Kirin) reject with SIGILL; sljit fixed the encoding upstream in #370.
+        sljit_emit_op2(compiler, SLJIT_MUL, SLJIT_R0, 0, SLJIT_R0, 0, SLJIT_R1, 0);
 
         // Move the results into hi and lo with sign extension.
         sljit_emit_op2(compiler, SLJIT_ASHR, Registers::hi, 0, SLJIT_R0, 0, SLJIT_IMM, 32);
