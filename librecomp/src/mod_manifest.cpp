@@ -5,6 +5,7 @@
 #include "recompiler/context.h"
 #include "librecomp/files.hpp"
 #include "librecomp/mods.hpp"
+#include "librecomp/static_native_libs.hpp"
 
 static bool read_json(std::ifstream input_file, nlohmann::json &json_out) {
     if (!input_file.good()) {
@@ -638,6 +639,11 @@ recomp::mods::ModOpenError recomp::mods::parse_manifest(ModManifest& ret, const 
             return ModOpenError::IncorrectManifestFieldType;
         }
         for (const auto& [lib_name, lib_exports] : val.items()) {
+            if (!is_plain_library_name(lib_name)) {
+                error_param = native_libraries_key + ": \"" + lib_name + "\" is not a plain file name";
+                return ModOpenError::InvalidManifestSchema;
+            }
+
             NativeLibraryManifest& cur_lib = ret.native_libraries.emplace_back();
 
             cur_lib.name = lib_name;

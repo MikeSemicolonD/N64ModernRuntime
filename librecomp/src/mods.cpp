@@ -27,6 +27,14 @@ static std::atomic<bool> s_mods_off_for_run{ false };
 // set_mods_skipped_for_run: these mod ids stay off this run, which never writes mods.json either.
 static std::unordered_set<std::string> s_mods_skipped_for_run;
 
+// set_native_library_check
+static std::function<bool(const std::filesystem::path&)> s_native_library_check;
+
+static bool native_library_allowed(const std::filesystem::path& path) {
+    std::error_code ec;
+    return !s_native_library_check || !std::filesystem::exists(path, ec) || s_native_library_check(path);
+}
+
 // ROGUESQ_LOG_MOD_CODE=1: where each function the live recompiler made sits in memory, to name an address in a crash log.
 static bool log_mod_code() {
     static const bool on = [] {
@@ -428,6 +436,11 @@ recomp::mods::CodeModLoadError recomp::mods::ModHandle::load_native_library(cons
         ? manifest.mod_root_path
         : manifest.mod_root_path.parent_path();
     std::filesystem::path lib_path = base / lib_filename;
+
+    if (!native_library_allowed(lib_path)) {
+        error_param = lib_filename + " (not approved)";
+        return CodeModLoadError::FailedToLoadNativeLibrary;
+    }
 
     std::unique_ptr<DynamicLibrary>& lib = native_libraries.emplace_back(std::make_unique<DynamicLibrary>(lib_path));
 
@@ -983,6 +996,7 @@ void recomp::mods::ModContext::dirty_mod_configuration_thread_process() {
                 // Store the enabled mods and the order.
                 std::unique_lock lock(opened_mods_mutex);
                 config_enabled_mods = enabled_mods;
+                config_enabled_mods.insert(held_mods.begin(), held_mods.end());
                 config_mod_order.clear();
                 for (size_t mod_index : opened_mods_order) {
                     config_mod_order.emplace_back(opened_mods[mod_index].manifest.mod_id);
@@ -1060,6 +1074,71 @@ void recomp::mods::set_mods_skipped_for_run(std::unordered_set<std::string> mod_
     s_mods_skipped_for_run = std::move(mod_ids);
 }
 
+void recomp::mods::set_native_library_check(std::function<bool(const std::filesystem::path&)> check) {
+    s_native_library_check = std::move(check);
+}
+
+std::vector<std::filesystem::path> recomp::mods::ModContext::get_native_library_files(const std::string& mod_id) const {
+    std::vector<std::filesystem::path> ret;
+    std::vector<std::string> pending{ mod_id };
+    std::unordered_set<std::string> seen{ mod_id };
+
+    while (!pending.empty()) {
+        auto find_it = opened_mods_by_id.find(pending.back());
+        pending.pop_back();
+
+        if (find_it == opened_mods_by_id.end()) {
+            continue;
+        }
+
+        const ModManifest& manifest = opened_mods[find_it->second].manifest;
+        const std::filesystem::path& root = manifest.mod_root_path;
+        std::error_code ec;
+        std::vector<std::filesystem::path> files;
+
+        if (root.filename().string().ends_with(".offline.nrm")) {
+            files.push_back(std::filesystem::path(root).replace_extension(DynamicLibrary::PlatformExtension));
+        }
+
+        if (!manifest.native_libraries.empty()) {
+            // A folder mod's library can load the others beside it, so they all count.
+            if (std::filesystem::is_directory(root, ec)) {
+                for (const auto& entry : std::filesystem::directory_iterator(root, ec)) {
+                    std::string extension = entry.path().extension().string();
+                    std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+
+                    if (extension == DynamicLibrary::PlatformExtension) {
+                        files.push_back(entry.path());
+                    }
+                }
+            }
+
+            for (const NativeLibraryManifest& lib : manifest.native_libraries) {
+                files.push_back((std::filesystem::is_directory(root, ec) ? root : root.parent_path()) / (lib.name + std::string{DynamicLibrary::PlatformExtension}));
+            }
+        }
+
+        for (const std::filesystem::path& file : files) {
+            if (std::filesystem::exists(file, ec) && std::find(ret.begin(), ret.end(), file) == ret.end()) {
+                ret.push_back(file);
+            }
+        }
+
+        for (const Dependency& dependency : manifest.dependencies) {
+            if (!dependency.optional && seen.insert(dependency.mod_id).second) {
+                pending.push_back(dependency.mod_id);
+            }
+        }
+    }
+
+    return ret;
+}
+
+std::vector<std::string> recomp::mods::ModContext::get_held_mods() {
+    std::unique_lock lock(opened_mods_mutex);
+    return held_mods;
+}
+
 void recomp::mods::ModContext::load_mods_config() {
     std::unordered_set<std::string> config_enabled_mods;
     std::vector<std::string> config_mod_order;
@@ -1094,6 +1173,15 @@ void recomp::mods::ModContext::load_mods_config() {
         bool is_default_enabled = !opened_mod_is_known[i] && mod.manifest.enabled_by_default;
         bool is_manually_enabled = config_enabled_mods.contains(mod_id);
         if ((is_default_enabled || is_manually_enabled) && !s_mods_skipped_for_run.contains(mod_id)) {
+            const std::vector<std::filesystem::path> libraries = get_native_library_files(mod_id);
+
+            if (!std::all_of(libraries.begin(), libraries.end(), native_library_allowed)) {
+                fprintf(stderr, "[mods] %s has a native library that isn't approved: off for this run\n", mod_id.c_str());
+                std::unique_lock lock(opened_mods_mutex);
+                held_mods.push_back(mod_id);
+                continue;
+            }
+
             enable_mod(mod_id, true, false);
         }
     }
@@ -1245,6 +1333,7 @@ void recomp::mods::ModContext::enable_mod(const std::string& mod_id, bool enable
         return;
     }
     ModHandle& mod = opened_mods[find_it->second];
+    std::erase(held_mods, mod_id);
 
     bool mods_loaded = active_game != (size_t)-1;
 
@@ -2767,6 +2856,12 @@ recomp::mods::CodeModLoadError recomp::mods::ModContext::load_mod_code(uint8_t* 
 
         std::filesystem::path dll_path = mod.manifest.mod_root_path;
         dll_path.replace_extension(DynamicLibrary::PlatformExtension);
+
+        if (!native_library_allowed(dll_path)) {
+            error_param = dll_path.filename().string() + " (not approved)";
+            return CodeModLoadError::FailedToLoadNativeCode;
+        }
+
         mod.code_handle = std::make_unique<DynamicLibraryCodeHandle>(dll_path, *mod.recompiler_context, handle_inputs);
         if (!mod.code_handle->good()) {
             mod.code_handle.reset();

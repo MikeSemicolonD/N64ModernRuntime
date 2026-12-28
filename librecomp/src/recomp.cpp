@@ -104,6 +104,16 @@ void recomp::mods::register_embedded_mod(const std::string &mod_id, std::span<co
     mod_context->register_embedded_mod(mod_id, mod_bytes);
 }
 
+std::vector<std::filesystem::path> recomp::mods::get_native_library_files(const std::string& mod_id) {
+    std::lock_guard<std::mutex> lock(mod_context_mutex);
+    return mod_context->get_native_library_files(mod_id);
+}
+
+std::vector<std::string> recomp::mods::get_held_mods() {
+    std::lock_guard<std::mutex> lock(mod_context_mutex);
+    return mod_context->get_held_mods();
+}
+
 static std::vector<recomp::mods::ModOpenErrorDetails> last_mod_open_errors;
 
 std::vector<recomp::mods::ModOpenErrorDetails> recomp::mods::get_mod_open_errors() {

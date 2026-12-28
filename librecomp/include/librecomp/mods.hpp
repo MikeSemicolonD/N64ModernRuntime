@@ -2,6 +2,7 @@
 #define __RECOMP_MODS_HPP__
 
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <fstream>
 #include <cstdio>
@@ -356,6 +357,8 @@ namespace recomp {
             void enable_mod(const std::string& mod_id, bool enabled, bool trigger_save);
             bool is_mod_enabled(const std::string& mod_id);
             bool is_mod_auto_enabled(const std::string& mod_id);
+            std::vector<std::filesystem::path> get_native_library_files(const std::string& mod_id) const;
+            std::vector<std::string> get_held_mods();
             size_t num_opened_mods();
             std::vector<ModLoadErrorDetails> load_mods(const GameEntry& game_entry, uint8_t* rdram, int32_t load_address, uint32_t& ram_used);
             void unload_mods();
@@ -423,6 +426,8 @@ namespace recomp {
             std::unordered_set<std::string> mod_ids;
             std::unordered_set<std::string> enabled_mods;
             std::unordered_set<std::string> auto_enabled_mods;
+            // set_native_library_check
+            std::vector<std::string> held_mods;
             std::unordered_map<recomp_func_t*, PatchData> patched_funcs;
             std::unordered_map<std::string, size_t> loaded_mods_by_id;
             std::unique_ptr<std::thread> mod_configuration_thread;
@@ -632,6 +637,12 @@ namespace recomp {
         bool mods_off_for_run();
         // The same for these mod ids only; the rest load as saved. Set before scan_mods.
         void set_mods_skipped_for_run(std::unordered_set<std::string> mod_ids);
+        // Asked before a mod's native library file is loaded; false keeps it from loading. A mod that would be on at the scan but has such a library is held:
+        // off for this run, still on in mods.json, until enable_mod turns it on or off. Without a check every library loads. Set before scan_mods.
+        void set_native_library_check(std::function<bool(const std::filesystem::path&)> check);
+        // The native library files that turning this mod on would load, those of the mods it depends on included.
+        std::vector<std::filesystem::path> get_native_library_files(const std::string& mod_id);
+        std::vector<std::string> get_held_mods();
         void register_embedded_mod(const std::string &mod_id, std::span<const uint8_t> mod_bytes);
         void scan_mods();
         // The mods the last scan could not open (each also printed then), for a game's own mod list.
